@@ -1,120 +1,97 @@
 # FMCSA Carrier Finder
 
-A beautiful web application that scans MC numbers on the FMCSA SAFER website and finds **Active Authorized Carriers**. Deployable on Vercel for free.
+![JavaScript](https://img.shields.io/badge/JavaScript-ES2022-F7DF1E?logo=javascript&logoColor=black)
+![Vercel](https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white)
+![Python](https://img.shields.io/badge/Python-CLI-3776AB?logo=python&logoColor=white)
 
-> **No VPN needed!** When deployed to Vercel, the app runs from US based servers and can access FMCSA directly.
+A web app and CLI that scan MC numbers on the FMCSA SAFER system and keep only **Active Authorized Carriers** (not brokers). The browser UI handles single lookups and large range scans with live progress, pause/resume, and CSV/Excel export; the Vercel serverless function does the actual SAFER queries from US-based servers, so no VPN is needed for most users.
 
 ## Features
 
-- **Quick MC Lookup** : Check any single MC number instantly
-- **Batch Scanner** : Scan thousands of MC numbers automatically
-- **Real time Progress** : Live stats, ETA, and progress bar
-- **Pause/Resume** : Pause and resume scans at any time
-- **CSV & Excel Export** : Download results in both formats
-- **Connection Monitor** : Automatic FMCSA connectivity check
-- **Scan Log** : Console style log of all activity
-- **Dark Theme** : Premium dark glassmorphism UI
+- **Quick MC lookup** — check one MC number and see carrier details immediately
+- **Batch scanner** — scan a range such as `1700001` to `1700100` (or thousands of numbers)
+- **Real-time progress** — live stats, ETA, and progress bar with pause/resume
+- **CSV and Excel export** of matching carriers
+- **Connection monitor** — shows whether the FMCSA endpoint is reachable
+- **Scan log** — console-style activity feed
+- **Dark glassmorphism UI**
+- **Python CLI** (`main.py`) for offline/local scanning with checkpoints and retry logic
 
-## How It Works
+## How it works
 
-1. Enter a MC number range (e.g. 1700001 to 1800000)
-2. Click **Start Scan**
-3. The app sends batches to the `/api/check-mc` serverless function
-4. Each function queries FMCSA SAFER and parses the result
-5. Only **CARRIER** type entities with **ACTIVE** status are returned
-6. Export the found carriers to CSV or Excel
-
-## Deploy to Vercel (Free)
-
-### One Click Deploy
-
-1. Push this project to a GitHub repository
-2. Go to [vercel.com](https://vercel.com) and sign up (free)
-3. Click **New Project** and import your GitHub repo
-4. Vercel auto detects the config. Click **Deploy**
-5. Done! Your app is live at `your-project.vercel.app`
-
-### Manual Deploy via CLI
-
-```bash
-npm install -g vercel
-vercel login
-vercel --prod
+```text
+Browser UI
+   │  batches of MC numbers
+   ▼
+/api/check-mc  (Vercel serverless, Node + Cheerio)
+   │  GET safer.fmcsa.dot.gov/query.asp
+   ▼
+HTML snapshot parsed in two phases
+   └─ keeps Entity Type = CARRIER and USDOT Status = ACTIVE
 ```
 
-## Local Development
+The parser handles SAFER's deeply nested tables carefully: labels such as “Entity Type:” appear both in the explanatory header and in the real data rows, so it locates the genuine data section before reading fields.
+
+## Web app
+
+### Local development
 
 ```bash
-# Install dependencies
 npm install
-
-# Start the dev server
-node server.js
-
-# Open http://localhost:3000
+npx vercel dev
 ```
 
-> Note: The FMCSA website may not be accessible from your local machine without a US VPN. The app will show "FMCSA Unreachable" locally but will work on Vercel.
+`vercel.json` routes `/api/*` to `api/check-mc.js` and pins the function to the `iad1` region with a 10s duration and 256 MB memory.
 
-## Project Structure
+### Deploy
 
+```bash
+npx vercel --prod
 ```
+
+No environment variables are required for the hosted version.
+
+## Python CLI
+
+The repository also includes the original Python scanner:
+
+```bash
+pip install -r requirements.txt
+python main.py --start 1700001 --end 1700100
+python main.py --start 1700001 --end 1800000 --workers 5
+python main.py --resume
+```
+
+Defaults live in `config.py`:
+
+| Setting | Default |
+| --- | --- |
+| `DEFAULT_MC_START` / `DEFAULT_MC_END` | `1700001` / `1700100` |
+| `REQUIRED_ENTITY_TYPE` | `CARRIER` |
+| `REQUIRED_STATUS` | `ACTIVE` |
+| `REQUEST_TIMEOUT` | `30` s |
+| `DELAY_BETWEEN_REQUESTS` | `1.0` s |
+| `MAX_RETRIES` / `RETRY_DELAY` | `3` / `5` s |
+| `MAX_WORKERS` | `3` |
+
+> The SAFER site blocks some regions, so connect a VPN if you run the Python scanner locally and requests time out.
+
+## Project structure
+
+```text
 pythontool/
-├── api/
-│   └── check-mc.js        # Vercel serverless function (FMCSA scraper)
-├── public/
-│   ├── index.html          # Main page
-│   ├── style.css           # Premium dark theme
-│   └── app.js              # Frontend scanning logic
-├── server.js               # Local dev server
-├── package.json            # Dependencies
-├── vercel.json             # Vercel deployment config
-└── .gitignore
+├── api/check-mc.js     # Vercel serverless proxy + SAFER parser
+├── config.py           # Python CLI configuration
+├── main.py             # Python scanner entry point
+├── scraper.py          # Query and parse logic for the CLI
+├── output_handler.py   # CSV/Excel helpers
+├── server.js           # Local static/API helper
+├── vercel.json         # Routing + function settings
+├── package.json
+└── requirements.txt
 ```
 
-## API Endpoints
+## Notes
 
-### Check MC Number(s)
-
-```
-GET /api/check-mc?mc=1750192
-GET /api/check-mc?start=1700001&count=5
-```
-
-### Test FMCSA Connection
-
-```
-GET /api/check-mc?test=true
-```
-
-## Vercel Free Tier Limits
-
-| Resource                    | Limit      |
-| --------------------------- | ---------- |
-| Serverless Function Timeout | 10 seconds |
-| Invocations per Month       | 100,000    |
-| Bandwidth                   | 100 GB     |
-
-With a batch size of 5, scanning 100K MC numbers = 20K invocations (well within limits).
-
-## Configuration
-
-Edit `vercel.json` to change server region:
-
-- `iad1` : US East (Washington DC) [default, recommended]
-- `sfo1` : US West (San Francisco)
-- `cle1` : US Central (Cleveland)
-
-## Data Fields Captured
-
-- MC Number
-- Entity Type (CARRIER / BROKER)
-- USDOT Status (ACTIVE / INACTIVE)
-- USDOT Number
-- Operating Authority Status
-- Legal Name & DBA Name
-- Physical Address
-- Phone Number
-- Mailing Address
-- Power Units
-- MCS 150 Mileage & Form Date
+- FMCSA SAFER is a public service; keep batch sizes reasonable and polite.
+- Only `CARRIER` entities with `ACTIVE` status are returned by design; brokers and inactive records are filtered out.
